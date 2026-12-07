@@ -12,8 +12,8 @@ def state_color(pct, charging, stale=False, normal=(255, 255, 255)):
     if charging:
         return (90, 220, 90)
     if pct <= 25:
-        return (255, 80, 80)    
-    return normal                 
+        return (255, 80, 80)
+    return normal
 
 def make_headphones(color):
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
@@ -29,6 +29,16 @@ def make_mouse(color):
     d.rounded_rectangle([15, 2, 49, 62], radius=17, outline=color, width=6)
     d.line([32, 6, 32, 26], fill=color, width=5)
     d.line([16, 29, 48, 29], fill=color, width=5)
+    return img
+
+def make_pad(color):
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([2, 14, 62, 52], radius=18, outline=color, width=5)
+    d.line([17, 26, 17, 40], fill=color, width=4)
+    d.line([10, 33, 24, 33], fill=color, width=4)
+    d.ellipse([41, 24, 48, 31], fill=color)
+    d.ellipse([49, 33, 56, 40], fill=color)
     return img
 
 def make_number(pct, color):
@@ -155,18 +165,70 @@ def read_mouse():
                 pass
     return None
 
+# ---------- DualSense ----------
+
+SONY = 0x054C
+DS_PIDS = {0x0CE6, 0x0DF2}
+
+def read_pad():
+    for d in hid.enumerate(SONY):
+        if d["product_id"] not in DS_PIDS:
+            continue
+        if d["usage_page"] != 0x01 or d["usage"] != 0x05:
+            continue
+        dev = hid.device()
+        try:
+            dev.open_path(d["path"])
+            try:
+                dev.get_feature_report(0x05, 41)
+            except Exception:
+                pass
+            end = time.time() + 1.5
+            while time.time() < end:
+                data = dev.read(78, 200)
+                if not data:
+                    continue
+                if DEBUG:
+                    print("pad:", list(data))
+                if data[0] == 0x01 and len(data) >= 54:
+                    status = data[53]
+                elif data[0] == 0x31 and len(data) >= 55:
+                    status = data[54]
+                else:
+                    continue
+                cap, state = status & 0x0F, status >> 4
+                if state == 0x2:
+                    return 100, True
+                if state in (0x0, 0x1):
+                    return min(cap * 10 + 5, 100), state == 0x1
+                return None
+        except Exception as e:
+            if DEBUG:
+                print("pad błąd:", e)
+        finally:
+            try:
+                dev.close()
+            except Exception:
+                pass
+    return None
+
 # ---------- Icons ----------
 
 class Pair:
-    def __init__(self, name, draw_icon, reader, menu, keep_last=False, normal=(255, 255, 255)):
+    def __init__(self, name, draw_icon, reader, menu, keep_last=False, normal=(255, 255, 255), hide_missing=False):
         self.name, self.draw_icon, self.reader, self.keep_last = name, draw_icon, reader, keep_last
         self.normal = normal
+        self.hide_missing = hide_missing
         self.last = None
         self.ico = pystray.Icon(name + "_ico", draw_icon(state_color(None, False)), name, menu=menu)
         self.num = pystray.Icon(name + "_num", make_number(None, state_color(None, False)), name, menu=menu)
 
     def update(self):
         r = self.reader()
+        if r is None and self.hide_missing:
+            self.ico.visible = False
+            self.num.visible = False
+            return
         stale = False
         if r:
             self.last = r
@@ -181,6 +243,9 @@ class Pair:
         self.ico.icon = self.draw_icon(color)
         self.num.icon = make_number(pct, color)
         self.ico.title = self.num.title = title
+        if self.hide_missing:
+            self.ico.visible = True
+            self.num.visible = True
 
 running = True
 pairs = []
@@ -194,7 +259,13 @@ def quit_all(icon=None, item=None):
 
 menu = pystray.Menu(pystray.MenuItem("Zamknij", quit_all))
 pairs.append(Pair("Arctis Nova 7", make_headphones, read_headset, menu))
-pairs.append(Pair("Superlight", make_mouse, read_mouse, menu, keep_last=True, normal=(140, 140, 140)))
+pairs.append(Pair("Superlight", make_mouse, read_mouse, menu, keep_last=True, normal=(115, 115, 115)))
+pairs.append(Pair("DualSense", make_pad, read_pad, menu, hide_missing=True))
+
+hidden_at_start = set()
+for p in pairs:
+    if p.hide_missing:
+        hidden_at_start.update([p.ico, p.num])
 
 def updater():
     while running:
@@ -203,10 +274,11 @@ def updater():
         time.sleep(15)
 
 def on_start(icon):
-    icon.visible = True
+    if icon not in hidden_at_start:
+        icon.visible = True
     threading.Thread(target=updater, daemon=True).start()
 
-# ---------- Icons display order ----------
+# ---------- Icons order ----------
 
 REVERSE_ORDER = False
 
@@ -217,7 +289,7 @@ if REVERSE_ORDER:
     order.reverse()
 
 for icon in order[:-1]:
-    icon.run_detached()
+    icon.run_detached(setup=(lambda i: None) if icon in hidden_at_start else None)
     time.sleep(0.5)
 time.sleep(0.5)
 order[-1].run(setup=on_start)
