@@ -4,6 +4,7 @@ A small Windows program that shows battery levels in the system tray (next to th
 
 - **SteelSeries Arctis Nova 7** headset
 - **Logitech G Pro X Superlight** mouse
+- **Sony DualSense (PS5)** controller, over USB or Bluetooth
 
 Each device gets two tray icons: one with the device symbol and one with just the battery percentage. The reading refreshes every 15 seconds.
 
@@ -40,7 +41,7 @@ Without a console window:
 pythonw battery_tray.py
 ```
 
-To quit: right-click an icon and choose **Zamknij** (Close).
+To quit: right-click an icon and choose **Close**.
 
 ## Autostart
 
@@ -56,11 +57,6 @@ To quit: right-click an icon and choose **Zamknij** (Close).
 ## Debugging
 
 Set `DEBUG = True` at the top of the file and run with `python` (not `pythonw`). The program prints the raw bytes returned by the devices.
-
-## Other devices
-
-- **Logitech**: LIGHTSPEED receivers with PID `0xC539`, `0xC547`, `0xC54D`, and the Superlight connected by cable (`0xC094`). Communication uses HID++ 2.0 (battery features `0x1004`, `0x1000`, `0x1001`). Another receiver can be added to `RECEIVERS`.
-- **SteelSeries**: reads from HID interface 3 (VID `0x1038`, PID `0x2202`). Other Arctis models may use different commands.
 
 ## Icon order
 
